@@ -9,6 +9,9 @@
 \def \fretoverhang {0.05} % in cm
 \def \boardheight {24} % nut to end of strings, in cm; fills the page height below the title and tuning notes
 \def \stringrunout {1} % how far the strings continue past the last fret, in cm
+\def \dotoffset {0.55} % how far left of the leftmost string the fret dots sit, in cm; clears its note names
+\def \dotradius {0.08} % in cm
+\def \doubledotgap {0.25} % centre to centre, for the two dots of a double dot, in cm
 
 % Helpers for looking up note names by scale step.
 \ExplSyntaxOn
@@ -251,6 +254,26 @@
     \draw (\x, -\fretoverhang) -- ++(0, \fretlength);
   }
 
+  % Fret dots, left of the leftmost string and halfway between each dotted fret and the one before it.
+  % A double dot adds a second dot further left, side by side across the neck.
+  \ifx \fretdots \empty \else
+    \foreach \d in \fretdots {
+      \ifnum \d > \numfrets \else
+        \edef \x {\fpeval{round(\scalelength * (1 - (2^(-(\d - 1) / \edo) + 2^(-\d / \edo)) / 2), 5)}}
+        \fill[gray!70] (\x, -\dotoffset) circle[radius=\dotradius];
+      \fi
+    }
+  \fi
+  \ifx \fretdoubledots \empty \else
+    \foreach \d in \fretdoubledots {
+      \ifnum \d > \numfrets \else
+        \edef \x {\fpeval{round(\scalelength * (1 - (2^(-(\d - 1) / \edo) + 2^(-\d / \edo)) / 2), 5)}}
+        \fill[gray!70] (\x, -\dotoffset) circle[radius=\dotradius];
+        \fill[gray!70] (\x, -\dotoffset - \doubledotgap) circle[radius=\dotradius];
+      \fi
+    }
+  \fi
+
 \end{tikzpicture}%
 }
 
@@ -265,6 +288,9 @@
 % and may set:
 %   \boardtitle defaults to the \edo value, as in "19 EDO"
 %   \numfrets   defaults to one octave
+%   \fretdots   frets that get a position dot, left of the board, such as {3,5,7,9}.
+%               Dots past \numfrets are left out. Defaults to none.
+%   \fretdoubledots  frets that get a double dot, such as {12}. Defaults to none.
 %   \notenames  every note of the scale, ascending, one entry per step of \edo, shown just
 %               above each fret. Each \tuning note must match an entry exactly, and blank
 %               \tuning entries leave that string unnamed. Defaults to no names.
@@ -286,6 +312,8 @@
   \def \boardtitle {\edo\ EDO}%
   \def \numfrets {\edo}%
   \def \notenames {}%
+  \def \fretdots {}%
+  \def \fretdoubledots {}%
   \def \scaleroot {}%
   \def \scale {}%
   \input{fretboards/#2}%
