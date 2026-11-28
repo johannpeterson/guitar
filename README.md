@@ -61,7 +61,3 @@ pdflatex -interaction=nonstopmode -file-line-error -jobname=fretboard-19edo-majo
 ```
 
 `\onlyfretboard` names the settings file to load, `\onlyroot` replaces its root, and `-jobname` names the output PDF. The files in `fretboards/` don't build on their own.
-
-### `scales.pdf`
-
-`scales.pdf` isn't built with LaTeX. It was exported from Mathematica 10.3 in 2017, and `fretboard.nb` contains the `Export` call. To regenerate it, open that notebook in Mathematica and run that call. It exports an earlier output (`%102`), so you'll need to point it at the right result in a new session.

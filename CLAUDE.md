@@ -13,8 +13,6 @@ The sheets come in two families:
 
 In `Segovia.tex`, each diagram is a call to `\drawfretboard{title}{notes}{roots}`, where notes and roots are comma-separated `string/fret/finger` lists.
 
-The `.nb` files are Mathematica notebooks.
-
 ## Dropbox placeholders
 
 This folder, including `.git/`, is in Dropbox, so files can become online-only placeholders: 0 bytes on disk, with a `com.dropbox.placeholder` xattr. Reading one returns nothing and does not download it. A 0-byte file here is not necessarily empty, so never overwrite, delete or commit one on that assumption, and don't report its contents as blank.
