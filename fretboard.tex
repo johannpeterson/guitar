@@ -26,15 +26,81 @@
   }
 }
 
-% Find a string's open note in \notenames.
-\NewDocumentCommand{\fretboardfindopen}{m}{
-  \int_set:Nn \l__fretboard_open_int { -1 }
+% Set the int #2 to the position of the name #1 in \notenames, or -1 if it isn't there.
+\cs_new_protected:Npn \__fretboard_find_name:nN #1#2 {
+  \int_set:Nn #2 { -1 }
   \int_zero:N \l__fretboard_pos_int
   \clist_map_inline:Nn \l__fretboard_names_clist {
     \str_if_eq:eeTF {#1} {##1}
-      { \int_set_eq:NN \l__fretboard_open_int \l__fretboard_pos_int \clist_map_break: }
+      { \int_set_eq:NN #2 \l__fretboard_pos_int \clist_map_break: }
       { \int_incr:N \l__fretboard_pos_int }
   }
+}
+
+% Load \scaleroot and \scale. Scale degrees are stored reduced to 0 ... \edo - 1, and always include the root.
+\int_new:N \l__fretboard_root_int
+\int_new:N \l__fretboard_degree_int
+\clist_new:N \l__fretboard_scale_clist
+\bool_new:N \l__fretboard_degrees_bool
+\bool_new:N \l__fretboard_scale_bool
+\NewDocumentCommand{\fretboardloadscale}{}{
+  \bool_set_false:N \l__fretboard_degrees_bool
+  \bool_set_false:N \l__fretboard_scale_bool
+  \clist_clear:N \l__fretboard_scale_clist
+  \tl_if_blank:VTF \scaleroot {
+    \tl_if_blank:VF \scale {
+      \PackageError{fretboard}{\string\scale~needs~\string\scaleroot~to~be~set}{}
+    }
+  } {
+    \clist_if_empty:NTF \l__fretboard_names_clist {
+      \PackageError{fretboard}{\string\scaleroot~needs~\string\notenames~to~be~set}{}
+    } {
+      \__fretboard_find_name:VN \scaleroot \l__fretboard_root_int
+      \int_compare:nNnTF { \l__fretboard_root_int } < { 0 } {
+        \PackageError{fretboard}{Scale~root~`\scaleroot'~does~not~exactly~match~an~entry~in~\string\notenames}{}
+      } {
+        \bool_set_true:N \l__fretboard_degrees_bool
+        \tl_if_blank:VF \scale {
+          \bool_set_true:N \l__fretboard_scale_bool
+          \clist_put_right:Nn \l__fretboard_scale_clist { 0 }
+          \clist_map_inline:Nn \scale {
+            \clist_put_right:Ne \l__fretboard_scale_clist
+              { \int_eval:n { \int_mod:nn { \int_mod:nn {##1} { \edo } + \edo } { \edo } } }
+          }
+          \clist_remove_duplicates:N \l__fretboard_scale_clist
+        }
+      }
+    }
+  }
+}
+\cs_generate_variant:Nn \__fretboard_find_name:nN { VN }
+
+% Work out the degree of the note at a fret, counted in steps of \edo up from \scaleroot.
+\bool_new:N \l__fretboard_inscale_bool
+\NewDocumentCommand{\fretboardnotedata}{m}{
+  \int_set:Nn \l__fretboard_degree_int
+    { \int_mod:nn { \l__fretboard_open_int + #1 - \l__fretboard_root_int + \edo } { \edo } }
+  \exp_args:NNe \clist_if_in:NnTF \l__fretboard_scale_clist { \int_use:N \l__fretboard_degree_int }
+    { \bool_set_true:N \l__fretboard_inscale_bool }
+    { \bool_set_false:N \l__fretboard_inscale_bool }
+}
+\NewExpandableDocumentCommand{\fretboarddegree}{}{ \int_use:N \l__fretboard_degree_int }
+% These skip strings whose open note wasn't found, such as blank \tuning entries.
+\NewDocumentCommand{\fretboardifdegrees}{m}{ \fretboardifdegreesTF {#1} {} }
+\NewDocumentCommand{\fretboardifdegreesTF}{mm}{
+  \bool_if:NTF \l__fretboard_degrees_bool
+    { \int_compare:nNnTF { \l__fretboard_open_int } < { 0 } {#2} {#1} }
+    {#2}
+}
+\NewDocumentCommand{\fretboardifscale}{m}{
+  \bool_if:NT \l__fretboard_scale_bool { \int_compare:nNnF { \l__fretboard_open_int } < { 0 } {#1} }
+}
+\NewDocumentCommand{\fretboardifinscale}{mm}{ \bool_if:NTF \l__fretboard_inscale_bool {#1} {#2} }
+\NewDocumentCommand{\fretboardifroot}{m}{ \int_compare:nNnT { \l__fretboard_degree_int } = { 0 } {#1} }
+
+% Find a string's open note in \notenames.
+\NewDocumentCommand{\fretboardfindopen}{m}{
+  \__fretboard_find_name:nN {#1} \l__fretboard_open_int
   \clist_if_empty:NF \l__fretboard_names_clist {
     \int_compare:nNnT { \l__fretboard_open_int } < { 0 } {
       \str_if_eq:eeF {#1} {} {
@@ -75,9 +141,33 @@
 }
 \ExplSyntaxOff
 
+% How a note name is marked when a scale is set: scale notes get a gray box, the root a
+% gray box with an outline, and notes outside the scale are printed in gray.
+% \fretboardnotedata must be run for the note first.
+\tikzset{
+  fretboard highlight/.code={%
+    \fretboardifscale{%
+      \fretboardifinscale
+        {\pgfkeysalso{fill=gray!30, rounded corners=1.5pt}\fretboardifroot{\pgfkeysalso{draw, line width=0.6pt}}}
+        {\pgfkeysalso{text=gray}}%
+    }%
+  },
+  % The text depth to use instead when a degree is printed under the name.
+  fretboard degree depth/.code={\fretboardifdegrees{\pgfkeysalso{text depth=#1}}},
+}
+
+% \fretboardlabel{name}{size}: a note name, with its scale degree under it in the given font size when \scaleroot is set.
+% The [t] keeps the name on the baseline, so the degree adds depth and the names stay aligned.
+\newcommand{\fretboardlabel}[2]{%
+  \fretboardifdegreesTF
+    {\begin{tabular}[t]{@{}c@{}}#1\\[-0.4ex]#2\fretboarddegree\end{tabular}}
+    {#1}%
+}
+
 % Rotated so the nut is at the top: x runs down the page, along the strings.
 \newcommand{\fretboard}{%
 \fretboardloadnames
+\fretboardloadscale
 \begin{tikzpicture}[rotate=-90]
 
   % Only the playable part is drawn: strings stop \stringrunout past the last fret.
@@ -89,14 +179,16 @@
   % Open tuning notes, above the nut. The fixed text height keeps them aligned and reserves the space even when blank.
   \foreach \note [count=\i from 0] in \tuning {
     \pgfmathsetmacro{\y}{\i * \stringspacing}
-    \node[anchor=south, inner sep=0pt, text height=0.35cm, text depth=0pt] at (-0.15, \y) {\large\note};
+    \fretboardfindopen{\note}
+    \fretboardnotedata{0}
+    \node[anchor=south, inner sep=1pt, text height=0.35cm, text depth=0.05cm, fretboard degree depth=0.4cm, fretboard highlight] at (-0.15, \y) {\large\fretboardlabel{\note}{\small}};
 
     % Note names, on the string just above each fret. The white fill keeps the string from striking through them.
-    \fretboardfindopen{\note}
     \fretboardifopenfound{%
       \foreach \f in {1,...,\numfrets} {
         \edef \x {\fpeval{round(\scalelength * (1 - 2^(-\f / \edo)), 5)}}
-        \node[anchor=south, fill=white, inner sep=1pt, text height=0.2cm, text depth=0.05cm] at (\x - 0.02, \y) {\scriptsize\fretboardnoteat{\f}};
+        \fretboardnotedata{\f}
+        \node[anchor=south, fill=white, inner sep=1pt, text height=0.2cm, text depth=0.05cm, fretboard degree depth=0.25cm, fretboard highlight] at (\x - 0.02, \y) {\scriptsize\fretboardlabel{\fretboardnoteat{\f}}{\tiny}};
       }%
     }
   }
@@ -126,22 +218,38 @@
 %   \notenames  every note of the scale, ascending, one entry per step of \edo, shown just
 %               above each fret. Each \tuning note must match an entry exactly, and blank
 %               \tuning entries leave that string unnamed. Defaults to no names.
-\newcommand{\fretboardpage}[1]{%
+%   \scaleroot  a note name from \notenames. Each note name then has its degree printed under it:
+%               how many steps of \edo it is above the root. Needs \notenames.
+%   \scale      the scale's degrees above \scaleroot, in steps of \edo, such as
+%               {0,2,4,5,7,9,11} for a major scale in 12 EDO. The root is always included.
+%               Scale notes are shaded, the root is also outlined, and the other notes are
+%               printed in gray. Needs \scaleroot.
+%
+% The optional argument holds settings applied after the file is loaded, so one tuning can
+% print with different scales:
+%   \fretboardpage[\def\scaleroot{C}\def\scale{0,2,4,5,7,9,11}]{12edo}
+\newcommand{\fretboardpage}[2][]{%
   \begingroup
   \def \boardtitle {\edo\ EDO}%
   \def \numfrets {\edo}%
   \def \notenames {}%
-  \input{fretboards/#1}%
-  \fretboardcheck{#1}%
+  \def \scaleroot {}%
+  \def \scale {}%
+  \input{fretboards/#2}%
+  #1%
+  \fretboardcheck{#2}%
   \fretboardifcomplete{%
   \pgfmathtruncatemacro{\topstring}{\numstrings - 1}%
   \pgfmathsetmacro{\fretboardwidth}{\topstring * \stringspacing}%
   \pgfmathsetmacro{\fretlength}{\fretboardwidth + 2 * \fretoverhang}%
+  % A degree under each open-string name takes extra room above the nut, so the board is shortened to match.
+  \ifx \scaleroot \empty \else \edef \boardheight {\fpeval{\boardheight - 0.35}}\fi
   \pgfmathsetmacro{\stringend}{\boardheight}%
   % True nut-to-bridge distance, chosen so the last fret lands \stringrunout above the end of the strings.
   % Uses \fpeval because pgfmath loses accuracy on fractional powers.
   \edef \scalelength {\fpeval{round((\boardheight - \stringrunout) / (1 - 2^(-\numfrets / \edo)), 5)}}%
-  {\centering\large\boardtitle\par}%
+  % Zero depth, so a title with descenders or a comma doesn't push the board onto the next page.
+  {\centering\large\raisebox{0pt}[\height][0pt]{\boardtitle}\par}%
   \vspace{0.3cm}%
   % Two fretboards, with equal gaps at the margins and between them.
   \noindent\hspace*{\fill}\fretboard\hfill\fretboard\hspace*{\fill}\par
@@ -153,7 +261,7 @@
 \begin{document}
 
 % To print one layout to its own PDF, define \onlyfretboard from the command line:
-%   pdflatex -interaction=nonstopmode -file-line-error -jobname="fretboard 12edo" '\def\onlyfretboard{12edo}\input{fretboard}'
+%   pdflatex -interaction=nonstopmode -file-line-error -jobname=fretboard-12edo '\def\onlyfretboard{12edo}\input{fretboard}'
 \ifdefined\onlyfretboard
   \fretboardpage{\onlyfretboard}
 \else
