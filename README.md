@@ -44,18 +44,23 @@ This loop doesn't build the single-layout fretboard PDFs below.
 Each layout in `fretboards/` can also print on its own, as `fretboard-NAME.pdf` for `fretboards/NAME.tex`, such as `fretboard-12edo.pdf`. These PDFs have no `.tex` file of their own. They come from `fretboard.tex`, and the `Makefile` builds them:
 
 ```sh
-make                          # every layout that is out of date
-make fretboard-12edo.pdf      # one layout
-make clean                    # remove their .aux and .log files
+make                                     # every layout that is out of date
+make fretboard-12edo.pdf                 # one layout
+make fretboard-19edo-major-Fsharp.pdf    # one layout on another root
+make all-roots LAYOUT=19edo-major        # one layout on every note, one PDF per root
+make clean                               # remove their .aux and .log files
 ```
 
-A new file in `fretboards/` is picked up automatically. Without `make`, build one layout with:
+A new file in `fretboards/` is picked up automatically. The scale layouts, such as `19edo-major`, default to C. To build one on another root, add the root after a dash, spelled as in a filename: `C`, `Fsharp`, `Bflat`. For a 19 EDO note with two names, such as E♯/F♭, either spelling works, and the title uses the one you give. `make` with no arguments only builds the default root of each layout.
+
+Without `make`, build one layout with:
 
 ```sh
 pdflatex -interaction=nonstopmode -file-line-error -jobname=fretboard-12edo '\def\onlyfretboard{12edo}\input{fretboard}'
+pdflatex -interaction=nonstopmode -file-line-error -jobname=fretboard-19edo-major-Fsharp '\def\onlyfretboard{19edo-major}\def\onlyroot{Fsharp}\input{fretboard}'
 ```
 
-`\onlyfretboard` names the settings file to load, and `-jobname` names the output PDF. The files in `fretboards/` don't build on their own.
+`\onlyfretboard` names the settings file to load, `\onlyroot` replaces its root, and `-jobname` names the output PDF. The files in `fretboards/` don't build on their own.
 
 ### `scales.pdf`
 

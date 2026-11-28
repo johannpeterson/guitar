@@ -37,8 +37,60 @@
   }
 }
 
-% Load \scaleroot and \scale. Scale degrees are stored reduced to 0 ... \edo - 1, and always include the root.
+% Spell a note name for use in a filename, so F$\sharp$ becomes Fsharp and B$\flat$ becomes Bflat.
+% The result is left in \l__fretboard_fname_tl.
+\tl_new:N \l__fretboard_fname_tl
+\cs_new_protected:Npn \__fretboard_filename:n #1 {
+  \tl_set:Nn \l__fretboard_fname_tl {#1}
+  \tl_replace_all:Nnn \l__fretboard_fname_tl { $\sharp$ } { sharp }
+  \tl_replace_all:Nnn \l__fretboard_fname_tl { $\flat$ } { flat }
+}
+
+% Find \scaleroot in \notenames and set \l__fretboard_root_int to its position, or -1.
+% \scaleroot can be a whole entry, or one spelling from an entry such as E$\sharp$/F$\flat$,
+% written either as in \notenames or as in a filename (Esharp). When it matches one spelling,
+% \scaleroot is set to that spelling as written in \notenames, so titles can print it.
 \int_new:N \l__fretboard_root_int
+\seq_new:N \l__fretboard_alts_seq
+\cs_new_protected:Npn \__fretboard_find_root: {
+  \int_set:Nn \l__fretboard_root_int { -1 }
+  \int_zero:N \l__fretboard_pos_int
+  \clist_map_inline:Nn \l__fretboard_names_clist {
+    \str_if_eq:eeTF { \scaleroot } {##1}
+      { \int_set_eq:NN \l__fretboard_root_int \l__fretboard_pos_int }
+      {
+        \seq_set_split:Nnn \l__fretboard_alts_seq { / } {##1}
+        \seq_map_inline:Nn \l__fretboard_alts_seq {
+          \__fretboard_filename:n {####1}
+          \bool_lazy_or:nnT
+            { \str_if_eq_p:ee { \scaleroot } {####1} }
+            { \str_if_eq_p:ee { \scaleroot } { \l__fretboard_fname_tl } }
+            {
+              \int_set_eq:NN \l__fretboard_root_int \l__fretboard_pos_int
+              \tl_set:Nn \scaleroot {####1}
+              \seq_map_break:
+            }
+        }
+      }
+    \int_compare:nNnF { \l__fretboard_root_int } < { 0 } { \clist_map_break: }
+    \int_incr:N \l__fretboard_pos_int
+  }
+}
+
+% Print every note of \notenames to the terminal in filename spelling, one per line after
+% FRETBOARDROOT:, for the Makefile's all-roots target. Entries with two spellings give the first.
+\NewDocumentCommand{\fretboardlistroots}{}{
+  \clist_if_empty:NT \l__fretboard_names_clist {
+    \PackageError{fretboard}{Listing~roots~needs~\string\notenames~to~be~set}{}
+  }
+  \clist_map_inline:Nn \l__fretboard_names_clist {
+    \seq_set_split:Nnn \l__fretboard_alts_seq { / } {##1}
+    \exp_args:Ne \__fretboard_filename:n { \seq_item:Nn \l__fretboard_alts_seq { 1 } }
+    \iow_term:e { FRETBOARDROOT:~\tl_to_str:N \l__fretboard_fname_tl }
+  }
+}
+
+% Load \scaleroot and \scale. Scale degrees are stored reduced to 0 ... \edo - 1, and always include the root.
 \int_new:N \l__fretboard_degree_int
 \clist_new:N \l__fretboard_scale_clist
 \bool_new:N \l__fretboard_degrees_bool
@@ -55,9 +107,9 @@
     \clist_if_empty:NTF \l__fretboard_names_clist {
       \PackageError{fretboard}{\string\scaleroot~needs~\string\notenames~to~be~set}{}
     } {
-      \__fretboard_find_name:VN \scaleroot \l__fretboard_root_int
+      \__fretboard_find_root:
       \int_compare:nNnTF { \l__fretboard_root_int } < { 0 } {
-        \PackageError{fretboard}{Scale~root~`\scaleroot'~does~not~exactly~match~an~entry~in~\string\notenames}{}
+        \PackageError{fretboard}{Scale~root~`\scaleroot'~does~not~match~a~note~in~\string\notenames}{}
       } {
         \bool_set_true:N \l__fretboard_degrees_bool
         \tl_if_blank:VF \scale {
@@ -73,7 +125,6 @@
     }
   }
 }
-\cs_generate_variant:Nn \__fretboard_find_name:nN { VN }
 
 % Work out the degree of the note at a fret, counted in steps of \edo up from \scaleroot.
 \bool_new:N \l__fretboard_inscale_bool
@@ -165,9 +216,8 @@
 }
 
 % Rotated so the nut is at the top: x runs down the page, along the strings.
+% \fretboardpage runs \fretboardloadnames and \fretboardloadscale first.
 \newcommand{\fretboard}{%
-\fretboardloadnames
-\fretboardloadscale
 \begin{tikzpicture}[rotate=-90]
 
   % Only the playable part is drawn: strings stop \stringrunout past the last fret.
@@ -218,8 +268,11 @@
 %   \notenames  every note of the scale, ascending, one entry per step of \edo, shown just
 %               above each fret. Each \tuning note must match an entry exactly, and blank
 %               \tuning entries leave that string unnamed. Defaults to no names.
-%   \scaleroot  a note name from \notenames. Each note name then has its degree printed under it:
-%               how many steps of \edo it is above the root. Needs \notenames.
+%   \scaleroot  a note from \notenames, either as written there (F$\sharp$) or as in a filename
+%               (Fsharp, Bflat). For an entry such as E$\sharp$/F$\flat$, either spelling works.
+%               Each note name then has its degree printed under it: how many steps of \edo
+%               it is above the root. Needs \notenames. A title can use \scaleroot, as in
+%               \def\boardtitle{19 EDO, \scaleroot\ major}; it prints the \notenames spelling.
 %   \scale      the scale's degrees above \scaleroot, in steps of \edo, such as
 %               {0,2,4,5,7,9,11} for a major scale in 12 EDO. The root is always included.
 %               Scale notes are shaded, the root is also outlined, and the other notes are
@@ -239,6 +292,9 @@
   #1%
   \fretboardcheck{#2}%
   \fretboardifcomplete{%
+  % Before the title, which can use \scaleroot as spelled in \notenames.
+  \fretboardloadnames
+  \fretboardloadscale
   \pgfmathtruncatemacro{\topstring}{\numstrings - 1}%
   \pgfmathsetmacro{\fretboardwidth}{\topstring * \stringspacing}%
   \pgfmathsetmacro{\fretlength}{\fretboardwidth + 2 * \fretoverhang}%
@@ -262,8 +318,19 @@
 
 % To print one layout to its own PDF, define \onlyfretboard from the command line:
 %   pdflatex -interaction=nonstopmode -file-line-error -jobname=fretboard-12edo '\def\onlyfretboard{12edo}\input{fretboard}'
+% Also define \onlyroot, such as \def\onlyroot{Fsharp}, to replace the layout's \scaleroot.
+% Define \listroots instead to print the layout's notes for the Makefile, with no PDF.
 \ifdefined\onlyfretboard
-  \fretboardpage{\onlyfretboard}
+  \ifdefined\listroots
+    \begingroup
+    \def \notenames {}%
+    \input{fretboards/\onlyfretboard}%
+    \fretboardloadnames
+    \fretboardlistroots
+    \endgroup
+  \else
+    \fretboardpage[\ifdefined\onlyroot \let\scaleroot\onlyroot \fi]{\onlyfretboard}
+  \fi
 \else
   % One page per line. Add, remove or reorder these to choose what prints.
   \fretboardpage{19edo}
